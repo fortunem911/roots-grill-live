@@ -17,7 +17,7 @@
   var cacheBusy=false, cacheController=null, videoLocked=false, pendingList=null;
   function valid(i){try{return i && i.id && (i.display||display)===display && new URL(i.url).protocol==='https:';}catch(e){return false;}}
   function video(i){return String(i.mimeType||'').indexOf('video/')===0;}
-  function clear(){videoLocked=false;serial++;clearTimeout(timer);clearInterval(watch);if(media){if(media.tagName==='VIDEO'){media.pause();media.removeAttribute('src');media.load();}media.remove();media=null;}if(objectUrl){URL.revokeObjectURL(objectUrl);objectUrl=null;}}
+  function clear(){if(cacheController)cacheController.abort();videoLocked=false;serial++;clearTimeout(timer);clearInterval(watch);if(media){if(media.tagName==='VIDEO'){media.pause();media.removeAttribute('src');media.load();}media.remove();media=null;}if(objectUrl){URL.revokeObjectURL(objectUrl);objectUrl=null;}}
   function report(i,d){window.dispatchEvent(new CustomEvent('roots-grill-media-started',{detail:{mediaId:String(i.id),mediaName:String(i.originalName||i.filename||i.id),startedAt:new Date().toISOString(),durationMs:d}}));}
   function next(){videoLocked=false;if(pendingList!==null){items=pendingList;pendingList=null;}var n=active?items.findIndex(function(i){return i.id===active.id;}):-1;show(items.length?items[(n+1)%items.length]:null);}
   async function cached(i){try{if(!window.caches)return null;var c=await caches.open(cacheName);var r=await c.match(i.url);return r?await r.blob():null;}catch(e){return null;}}
@@ -36,7 +36,7 @@
         try{
           var keys=await c.keys();
           // Do not evict existing files or churn a large playlist.
-          if(keys.length<40)await c.put(i.url,new Response(b,{headers:{'Content-Type':b.type||i.mimeType||'application/octet-stream'}}));
+          if(keys.length<80)await c.put(i.url,new Response(b,{headers:{'Content-Type':b.type||i.mimeType||'application/octet-stream'}}));
         }catch(e){cacheFailures[i.url]=Date.now()+300000;}
       }
       return b;
@@ -45,9 +45,9 @@
   }
   async function show(i){
     clear();active=i||null;if(stopped||paused||!i)return;
-    videoLocked=video(i);if(videoLocked&&cacheController)cacheController.abort();
+    videoLocked=video(i);if(cacheController)cacheController.abort();
     var token=serial,started=false,lastTime=0,lastProgress=Date.now();
-    var b=await cached(i);if(!b)b=await downloadOnce(i);if(token!==serial||stopped||paused)return;
+    var b=await cached(i);if(token!==serial||stopped||paused)return;if(!b)b=await downloadOnce(i);if(token!==serial||stopped||paused)return;
     var m=document.createElement(video(i)?'video':'img');media=m;
     m.style.cssText='position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#000;border:0;';
     if(fallback)fallback.style.display='none';
@@ -63,7 +63,20 @@
     m.src=objectUrl||i.url;
     if(video(i)){var p=m.play();if(p&&p.catch)p.catch(fail);}
   }
-  function apply(state){var list=(Array.isArray(state.items)?state.items:[]).filter(valid);try{localStorage.setItem(storageKey,JSON.stringify(list));}catch(e){}if(videoLocked){pendingList=list;return;}items=list;pendingList=null;if(!list.length){clear();active=null;return;}if(!active||!list.some(function(i){return i.id===active.id&&i.url===active.url;}))show(list[0]);}
+  async function pruneRemoved(previous,list){
+    if(!window.caches)return;
+    try{
+      var keep=list.map(function(i){return i.url;});
+      var other=JSON.parse(localStorage.getItem('rg-playlist-v1-'+(portrait?'landscape':'portrait'))||'[]');
+      if(Array.isArray(other))other.forEach(function(i){if(i&&i.url)keep.push(i.url);});
+      var c=await caches.open(cacheName);
+      for(var i=0;i<previous.length;i++){
+        var url=previous[i].url;
+        if(keep.indexOf(url)<0)await c.delete(url);
+      }
+    }catch(e){}
+  }
+  function apply(state){if(!state||!Array.isArray(state.items))return;var previous=pendingList!==null?pendingList:items;var list=(Array.isArray(state.items)?state.items:[]).filter(valid);try{localStorage.setItem(storageKey,JSON.stringify(list));}catch(e){}pruneRemoved(previous,list);if(videoLocked){pendingList=list;return;}items=list;pendingList=null;if(!list.length){clear();active=null;return;}if(!active||!list.some(function(i){return i.id===active.id&&i.url===active.url;}))show(list[0]);}
   async function refresh(){if(stopped||paused||refreshing||!navigator.onLine)return;refreshing=true;var c=typeof AbortController!=='undefined'?new AbortController():null;var t=c?setTimeout(function(){c.abort();},8000):null;try{var r=await fetch(endpoint+'&_='+Date.now(),{headers:{apikey:publishable},cache:'no-store',signal:c?c.signal:undefined});if(r.ok&&!stopped&&!paused)apply(await r.json());}catch(e){}finally{clearTimeout(t);refreshing=false;}}
   window.addEventListener('roots-grill-player-stop',function(){stopped=true;clear();clearInterval(poll);});
   window.addEventListener('roots-grill-player-pause',function(){paused=true;clear();});
