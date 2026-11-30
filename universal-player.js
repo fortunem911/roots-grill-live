@@ -100,7 +100,7 @@
       stage.innerHTML = '<main id="slideshow" class="slideshow" aria-live="off"></main>';
     }
     var script = document.createElement('script');
-    script.src = 'cloud-player.js?v=20261128-emergency-v1';
+    script.src = 'cloud-player.js?v=20261130-local-first-v1';
     document.body.appendChild(script);
   }
   function setBookmarkUrl(screen) {
@@ -132,7 +132,7 @@
       inFlight = true;
       var play = pendingPlays.length ? pendingPlays[0] : null;
       try {
-        var body = {screenId:screenId, diagnostics:{version:'20261128-emergency-v1',browser:String(navigator.userAgent||'').slice(0,240),cacheAvailable:!!window.caches,pending:pendingPlays.length,lastDetected:lastDetected,lastReport:lastReport,lastError:lastError}};
+        var body = {screenId:screenId, diagnostics:{version:'20261130-local-first-v1',browser:String(navigator.userAgent||'').slice(0,240),cacheAvailable:!!window.caches,pending:pendingPlays.length,lastDetected:lastDetected,lastReport:lastReport,lastError:lastError}};
         if (play) body.playbackEvent = play;
         await request('heartbeat', body, token);
         window.dispatchEvent(new Event('roots-grill-player-resume'));
