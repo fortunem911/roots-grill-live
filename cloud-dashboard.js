@@ -46,10 +46,11 @@ function render() {
     btn.disabled = true;
     const i = items.find(item => item.id === btn.dataset.id);
     try {
-      const { error: deleteError } = await db.from('media_items').delete().eq('id', i.id);
-      if (deleteError) throw deleteError;
+      if (!i || !i.storage_path) throw Error('Missing storage path; inspect this record before deleting.');
       const { error: storageError } = await db.storage.from(BUCKET).remove([i.storage_path]);
-      if (storageError) alert('Media removed from playlist, but storage cleanup failed: '+storageError.message);
+      if (storageError) throw Error('Storage deletion failed; record retained for retry: '+storageError.message);
+      const { data: removed, error: deleteError } = await db.from('media_items').delete().eq('id', i.id).select('id');
+      if (deleteError || !removed || !removed.length) throw Error('File removed from storage, but database deletion not confirmed. Retry deletion: '+(deleteError ? deleteError.message : 'record not returned'));
       await loadMedia();
     } catch (e) { alert(e.message); btn.disabled = false; }
   }));
